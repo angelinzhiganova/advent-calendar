@@ -660,7 +660,14 @@ function saveProgress() {
    DATE-BASED OPENING: 25–31 DECEMBER 2026
 ===================================================== */
 
+// Владелец календаря может заранее просматривать все сюрпризы.
+// Для второго пользователя продолжает действовать открытие по датам.
+const OWNER_TELEGRAM_ID = "329204889";
+const previewMode = String(tg?.initDataUnsafe?.user?.id || "") === OWNER_TELEGRAM_ID;
+
 function isDayAvailable(item) {
+    if (previewMode) return true;
+
     const unlockDate = new Date(2026, 11, 24 + item.day);
     unlockDate.setHours(0, 0, 0, 0);
 
@@ -725,7 +732,9 @@ function openDay(item, card) {
         return;
     }
 
-    if (!openedDays.includes(item.day)) {
+    // В режиме предпросмотра можно посмотреть сюрприз,
+    // но просмотр не меняет прогресс и не отмечает подарок открытым.
+    if (!previewMode && !openedDays.includes(item.day)) {
         openedDays.push(item.day);
         saveProgress();
         card.classList.add("opened");
