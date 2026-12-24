@@ -179,6 +179,15 @@
             perspective: 800px;
         }
 
+        .day-card.locked {
+            cursor: not-allowed;
+            opacity: .72;
+        }
+
+        .day-card.locked .card-front {
+            border-color: rgba(217,183,110,.22);
+        }
+
         .card-inner {
             position: absolute;
             inset: 0;
@@ -574,7 +583,8 @@ const calendarData = [
         day: 4,
         icon: "📷",
         title: "Твой сюрприз",
-        text: ""
+        text: "",
+        image: "day-4.jpg"
     },
     {
         day: 5,
@@ -586,7 +596,8 @@ const calendarData = [
         day: 6,
         icon: "📷",
         title: "Твой сюрприз",
-        text: ""
+        text: "",
+        image: "day-6.jpg"
     },
     {
         day: 7,
@@ -646,6 +657,20 @@ function saveProgress() {
 }
 
 /* =====================================================
+   DATE-BASED OPENING: 25–31 DECEMBER 2026
+===================================================== */
+
+function isDayAvailable(item) {
+    const unlockDate = new Date(2026, 11, 24 + item.day);
+    unlockDate.setHours(0, 0, 0, 0);
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    return today >= unlockDate;
+}
+
+/* =====================================================
    RENDER CALENDAR
 ===================================================== */
 
@@ -655,33 +680,30 @@ function renderCalendar() {
     grid.innerHTML = "";
 
     calendarData.forEach(item => {
-        const isOpened = openedDays.includes(item.day);
+        const isAvailable = isDayAvailable(item);
+        const isOpened = openedDays.includes(item.day) && isAvailable;
 
         const card = document.createElement("div");
-
-        card.className = "day-card" + (isOpened ? " opened" : "");
+        card.className =
+            "day-card" +
+            (isOpened ? " opened" : "") +
+            (!isAvailable ? " locked" : "");
 
         card.innerHTML = `
             <div class="card-inner">
-
                 <div class="card-front">
-                    <div class="card-icon">✦</div>
+                    <div class="card-icon">${isAvailable ? "✦" : "🔒"}</div>
                     <div class="day-number">${item.day}</div>
-                    <div class="day-label">DAY ${item.day}</div>
+                    <div class="day-label">${isAvailable ? `DAY ${item.day}` : "ЗАКРЫТО"}</div>
                 </div>
-
                 <div class="card-back">
                     <div class="check">${item.icon}</div>
                     <span>ОТКРЫТО</span>
                 </div>
-
             </div>
         `;
 
-        card.addEventListener("click", () => {
-            openDay(item, card);
-        });
-
+        card.addEventListener("click", () => openDay(item, card));
         grid.appendChild(card);
     });
 
@@ -693,17 +715,20 @@ function renderCalendar() {
 ===================================================== */
 
 function openDay(item, card) {
-
-    // Не показываем повторно анимацию переворота.
-    // Но разрешаем повторно прочитать сюрприз.
+    if (!isDayAvailable(item)) {
+        const unlockDate = new Date(2026, 11, 24 + item.day);
+        const formattedDate = unlockDate.toLocaleDateString("ru-RU", {
+            day: "numeric",
+            month: "long"
+        });
+        alert(`Этот сюрприз откроется ${formattedDate} ❤️`);
+        return;
+    }
 
     if (!openedDays.includes(item.day)) {
         openedDays.push(item.day);
-
         saveProgress();
-
         card.classList.add("opened");
-
         updateProgress();
         checkCompletion();
     }
@@ -717,27 +742,74 @@ function openDay(item, card) {
 
 const modal = document.getElementById("modal");
 
-function showModal(item) {
+const SUPABASE_FUNCTION_URL =
+    "https://zecufqvdiositswxnyly.supabase.co/functions/v1/get-calendar-photo";
+
+async function getPrivateImageUrl(path) {
+    const initData = tg?.initData;
+
+    if (!initData) {
+        throw new Error("Открой календарь через Telegram, чтобы загрузить фотографию.");
+    }
+
+    const response = await fetch(SUPABASE_FUNCTION_URL, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "x-telegram-init-data": initData
+        },
+        body: JSON.stringify({ path })
+    });
+
+    const result = await response.json().catch(() => ({}));
+
+    if (!response.ok || !result.imageUrl) {
+        throw new Error(result.error || `Не удалось загрузить фото (${response.status}).`);
+    }
+
+    return result.imageUrl;
+}
+
+let modalRequestId = 0;
+
+async function showModal(item) {
+    const requestId = ++modalRequestId;
+
+    modal.classList.add("active");
+    document.body.style.overflow = "hidden";
 
     document.getElementById("modalIcon").textContent = item.icon;
-    document.getElementById("modalDay").textContent =
-        `ДЕНЬ ${item.day}`;
-
+    document.getElementById("modalDay").textContent = `ДЕНЬ ${item.day}`;
     document.getElementById("modalTitle").textContent = item.title;
     document.getElementById("modalText").textContent = item.text;
 
     const image = document.getElementById("modalImage");
     const link = document.getElementById("modalLink");
 
+    image.style.display = "none";
+    image.removeAttribute("src");
+    image.onerror = null;
+
     if (item.image) {
-        image.src = item.image;
         image.style.display = "block";
-        image.onerror = () => {
+        image.alt = "Загрузка фотографии…";
+
+        try {
+            const imageUrl = await getPrivateImageUrl(item.image);
+            if (requestId === modalRequestId && modal.classList.contains("active")) {
+                image.src = imageUrl;
+                image.alt = "Сюрприз";
+                image.onerror = () => {
+                    image.style.display = "none";
+                    document.getElementById("modalText").textContent =
+                        "Не удалось отобразить фотографию. Попробуй закрыть и снова открыть сюрприз.";
+                };
+            }
+        } catch (error) {
             image.style.display = "none";
-        };
-    } else {
-        image.style.display = "none";
-        image.removeAttribute("src");
+            document.getElementById("modalText").textContent =
+                error.message || "Не удалось загрузить фотографию.";
+        }
     }
 
     if (item.link) {
@@ -748,11 +820,10 @@ function showModal(item) {
         link.removeAttribute("href");
     }
 
-    modal.classList.add("active");
-    document.body.style.overflow = "hidden";
 }
 
 function closeModal() {
+    modalRequestId++;
     modal.classList.remove("active");
     document.body.style.overflow = "";
 }
@@ -904,5 +975,3 @@ checkCompletion();
 
 </script>
 
-</body>
-</html>
